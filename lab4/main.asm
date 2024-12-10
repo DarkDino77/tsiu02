@@ -1,9 +1,8 @@
-	
-	; --- lab4spel.asm
+		; --- lab4spel.asm
 
 	.equ	VMEM_SZ     = 5		; #rows on display
-	.equ	AD_CHAN_X   = 0		; ADC0=PA0, PORTA bit 0 X-led
-	.equ	AD_CHAN_Y   = 1		; ADC1=PA1, PORTA bit 1 Y-led
+	.equ	AD_CHAN_X   = 3		; ADC0=PA0, PORTA bit 0 X-led
+	.equ	AD_CHAN_Y   = 4		; ADC1=PA1, PORTA bit 1 Y-led
 	.equ	GAME_SPEED  = 255	; inter-run delay (millisecs)
 	.equ	PRESCALE    = 7		; AD-prescaler value
 	.equ	BEEP_PITCH  = 20	; Victory beep pitch
@@ -42,12 +41,10 @@ SEED:	.byte	1	; Seed for Random
 	.cseg
 	.org 	$0
 	jmp	START
-	.org	INT1addr
+	.org	INT0addr
 	jmp	MUX
 
-
 START:
-	; sätt stackpekaren
 	ldi		r16,HIGH(RAMEND)
 	out		SPH,r16
 	ldi		r16,LOW(RAMEND)
@@ -57,10 +54,7 @@ START:
 	call	WARM
 
 RUN:
-	;SPARA SREG I MUX
 	call	JOYSTICK
-	;fixa FLICKER, earesvm eller update?
-	
 	call	ERASE_VMEM
 	call	UPDATE
 	call	WAIT
@@ -77,22 +71,7 @@ RUN:
 	call	WARM
 NOHIT:
 	jmp		RUN
-/*	call	JOYSTICK
-	
 
-*** 	Vänta en stund så inte spelet går för fort 	***
-	
-*** 	Avgör om träff				 	***
-
-	brne	NO_HIT	
-	ldi	r16,BEEP_LENGTH
-	call	BEEP
-	call	WARM
-NO_HIT:
-	jmp	RUN*/
-
-	; ---------------------------------------
-	; --- Multiplex display
 WAIT:
 	ldi r23, 80
 WAIT2:
@@ -104,11 +83,9 @@ WAIT1:
 	brne WAIT2
 	ret
 
-
+; ---------------------------------------
+; --- Multiplex display
 MUX:	
-
-;*** 	skriv rutin som handhar multiplexningen och ***
-;*** 	utskriften till diodmatrisen. Öka SEED.		***
 	push	ZH
 	push	ZL
     push    r16
@@ -121,22 +98,23 @@ MUX:
 
 	lds		r17,LINE
 
-CLEAR_OLD_POSITION:
-	out		PORTD,r17
+CLEAR_OLD_POSITION:		;for ghosting
+	out		PORTA,r17
 	ldi		r16, $00
 	out		PORTB,r16
 
-	inc		r17
-	cpi		r17,5
+	dec		r17
+	cpi		r17,255
 	breq	RESET_LINE
 	jmp		SAVE_NEW_LINE
 
 RESET_LINE:
-	ldi		r17,0
+	ldi		r17,4
 SAVE_NEW_LINE:
-	sts		LINE,r17
 
-	out		PORTD,r17
+	sts		LINE,r17
+	out		PORTA,r17
+
 
 	add		ZL, r17
 	ldi		r17, 0
@@ -163,59 +141,41 @@ SAVE_NEW_LINE:
 	; --- JOYSTICK Sense stick and update POSX, POSY
 	; --- Uses r16
 JOYSTICK:	
-/*
-*** 	skriv kod som ökar eller minskar POSX beroende 	***
-*** 	på insignalen från A/D-omvandlaren i X-led...	***
-
-*** 	...och samma för Y-led 				****/
-
 	ldi		r16,AD_CHAN_X
 	call	ADC8
 
 	cpi		r17,0
 	breq	LEFT
-	cpi		r17,$FF
+	cpi		r17,3
 	breq	RIGTH
 	jmp		DONE_POSX
 LEFT:
-	lds		r18, POSX
-	dec		r18
-	sts		POSX, r18 
+	DECSRAM POSX
 	jmp		DONE_POSX
 
 RIGTH:
-	lds		r18, POSX
-	inc		r18
-	sts		POSX, r18
+	INCSRAM POSX
+
 DONE_POSX:
 	ldi		r16,AD_CHAN_Y
 	call	ADC8
 	cpi		r17,0
 	breq	DOWN
-	cpi		r17,$FF
+	cpi		r17,3
 	breq	UP
 	jmp		JOY_LIM
 DOWN:
-	lds		r18, POSY
-	dec		r18
-	sts		POSY, r18 
+	DECSRAM POSY 
 	jmp		JOY_LIM
 
 UP:
-	lds		r18, POSY
-	inc		r18
-	sts		POSY, r18
+	INCSRAM POSY
 
 JOY_LIM:
 	call	LIMITS				; don't fall off world!
-
 	ret
-
-
-; ADC8C  in: r16 channel
-;       out: r16 8-bit result
-;         
-ADC8:							; channel 0..7 in r16
+         
+ADC8:							
 	in		r17,ADMUX			; get current
 	andi	r17,$F8				; clear channels
 	or		r16,r17				; set new channel
@@ -227,19 +187,6 @@ WAIT_AD:
 	jmp		WAIT_AD
 	in		r17,ADCH
 	ret
-
-/*	in		r17,ADMUX			; Get current ADMUX value
-	andi	r17,$F8				; Clear channel bits
-	or		r16,r17				; Set new channel
-	out		ADMUX,r16			; Write updated ADMUX
-CONVERT:
-	sbi		ADCSRA,ADSC			; Start conversion
-WAIT:
-	sbic	ADCSRA,ADSC			; Wait for conversion to complete
-	jmp		WAIT
-	in		r16,ADCL			; Read low byte (LSB) of result
-	in		r17,ADCH			; Read high byte (MSB*/
-
 
 	; ---------------------------------------
 	; --- LIMITS Limit POSX,POSY coordinates	
@@ -317,25 +264,22 @@ HW_INIT:
 	ldi		r16,$FF
 	out		DDRB,r16
 	ldi		r16,$03
-	out		DDRD,r16
+	out		DDRA,r16
 
 	ldi		r16,0
 	sts		LINE,r16
 	sts		SEED,r16
 	; sätt avbrottsanledning
-	ldi		r16,(1<<ISC11)
+	ldi		r16,(1<<ISC01)
 	out		MCUCR,r16
 	; aktivera avbrott
-	ldi		r16,(1<<INT1)
+	ldi		r16,(1<<INT0)
 	out		GICR,r16
 	
-	sbi		ADMUX,ADLAR			; Left adjust
+/*	sbi		ADMUX,ADLAR			*/
 	ldi		r16,(1<<ADEN)|4		; enable hardware, 1/16=125 kHz
 	out		ADCSRA,r16
 
-;*** 	Konfigurera hårdvara och MUX-avbrott enligt ***
-;*** 	ditt elektriska schema. Konfigurera 		***
-;*** 	flanktriggat avbrott på INT0 (PD2).			***
 	
 	sei			; display on
 	ret
@@ -344,17 +288,10 @@ HW_INIT:
 	; --- WARM start. Set up a new game
 WARM:
 
-;*** 	Sätt startposition (POSX,POSY)=(0,2)		***
-
-	/*push	r0		
-	push	r0		
-	call	RANDOM		; RANDOM returns x,y on stack
-	pop		r16
-	pop		r16*/
-;*** 	Sätt startposition (TPOSX,POSY)				***
 	push	r16
+
+	; load player 0,2
 	ldi		r16,0
-	
 	sts		POSX,r16
 	ldi		r16,2
 	sts		POSY,r16
@@ -363,6 +300,7 @@ WARM:
 	push	r0
 	call	RANDOM
 
+	; set target with random value
 	pop		r16
 	sts		TPOSX,r16
 	pop		r16
@@ -371,73 +309,43 @@ WARM:
 	pop	r16
 	ret
 
-	; ---------------------------------------
-	; --- RANDOM generate TPOSX, TPOSY
-	; --- in variables passed on stack.
-	; --- Usage as:
-	; ---	push r0 
-	; ---	push r0 
-	; ---	call RANDOM
-	; ---	pop TPOSX 
-	; ---	pop TPOSY
-	; --- Uses r16
-/*RANDOM:
-	in		r16,SPH
-	mov		ZH,r16
-	in		r16,SPL
-	mov		ZL,r16
-	lds		r16,SEED
-	
-/**** 	Använd SEED för att beräkna TPOSX		***
-*** 	Använd SEED för att beräkna TPOSX		***
-
-	***		; store TPOSX	2..6
-	***		; store TPOSY   0..4
-	ret*/
 RANDOM:
+	push ZL
+	push ZH
     in    r16,SPH
     mov    ZH,r16
     in    r16,SPL
     mov    ZL,r16
     lds    r16,SEED
-;     Använd SEED för att beräkna TPOSX        
-    andi r16,7
-    ldi r17,2
-    ;ldi r18,7
-    mov r18,r16
-    rcall RANDOM_LOOP
-STORE_X:
-    adiw Z,3
-    st Z+,r17
-;     Använd SEED för att beräkna TPOSY        
-    lds r16,SEED
-    andi r16,7
-    clr r17
-    ldi r18,5
-    rcall RANDOM_LOOP
+	ldi r17, 5
+	call	RANDOM_CALC
 
-STORE_Y:
-    st Z,r17
-;            ; store TPOSX    2..6
-;            ; store TPOSY   0..4
-    ret
+	std Z+6, r16
 
+	 lds    r16,SEED
+	ldi r17, 7
+	call	RANDOM_CALC
+	cpi r16,2
+	brlo ADD_X
+	rjmp END_RANDOM 
+ADD_X:
+	ldi r17,2
+	add r16,r17
+END_RANDOM:
+	std Z+5, r16
+	pop ZH
+	pop ZL
+	ret
 
-RANDOM_LOOP:
-    cpi r16,0
-    brne DA_LOOP
-    rjmp EXIT_LOOP
-DA_LOOP:
-    inc r17
-    cp r17,r18
-    breq MAX_VAL
-    dec r16
-    rjmp RANDOM_LOOP
-
-MAX_VAL:
-    dec r17
-EXIT_LOOP:
-    ret
+RANDOM_CALC:
+	
+	;mod5
+	cp r16, r17
+	brlo END_RANDOM_CALC
+	sub	r16,r17
+	rjmp RANDOM_CALC
+END_RANDOM_CALC:
+	ret
 
 
 	; ---------------------------------------
@@ -457,8 +365,6 @@ ERASE_VMEM:
 	pop		r16
 	ret
 
-	; ---------------------------------------
-	; --- BEEP(r16) r16 half cycles of BEEP-PITCH
 BEEP:	
 
 	ldi r17, 1
@@ -471,7 +377,6 @@ BEEP2:
 	brne BEEP2
 	dec r17
 	brne BEEP1
-;*** skriv kod för ett ljud som ska markera träff 	***
 
 	ret
 
